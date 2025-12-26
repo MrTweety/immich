@@ -722,4 +722,56 @@ describe(StorageTemplateService.name, () => {
       );
     });
   });
+
+  describe('album name handling', () => {
+    it('should preserve dots in album names', async () => {
+      const asset = assetStub.storageAsset();
+      const user = userStub.user1;
+      const album = { ...albumStub.oneAsset, albumName: '2022.08.15 Vacation' };
+      const config = structuredClone(defaults);
+      config.storageTemplate.template = '{{y}}/{{#if album}}{{album}}{{else}}other/{{MM}}{{/if}}/{{filename}}';
+
+      sut.onConfigInit({ newConfig: config });
+
+      mocks.user.get.mockResolvedValue(user);
+      mocks.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(asset);
+      mocks.album.getByAssetId.mockResolvedValueOnce([album]);
+
+      expect(await sut.handleMigrationSingle({ id: asset.id })).toBe(JobStatus.Success);
+
+      expect(mocks.move.create).toHaveBeenCalledWith({
+        entityId: asset.id,
+        newPath: expect.stringContaining(
+          `/data/library/${user.id}/${asset.fileCreatedAt.getFullYear()}/${album.albumName}/${asset.originalFileName}`,
+        ),
+        oldPath: asset.originalPath,
+        pathType: AssetPathType.Original,
+      });
+    });
+
+    it('should handle album names with only dots', async () => {
+      const asset = assetStub.storageAsset();
+      const user = userStub.user1;
+      const album = { ...albumStub.oneAsset, albumName: '...' };
+      const config = structuredClone(defaults);
+      config.storageTemplate.template = '{{y}}/{{#if album}}{{album}}{{else}}other{{/if}}/{{filename}}';
+
+      sut.onConfigInit({ newConfig: config });
+
+      mocks.user.get.mockResolvedValue(user);
+      mocks.assetJob.getForStorageTemplateJob.mockResolvedValueOnce(asset);
+      mocks.album.getByAssetId.mockResolvedValueOnce([album]);
+
+      expect(await sut.handleMigrationSingle({ id: asset.id })).toBe(JobStatus.Success);
+
+      expect(mocks.move.create).toHaveBeenCalledWith({
+        entityId: asset.id,
+        newPath: expect.stringContaining(
+          `/data/library/${user.id}/${asset.fileCreatedAt.getFullYear()}/other/${asset.originalFileName}`,
+        ),
+        oldPath: asset.originalPath,
+        pathType: AssetPathType.Original,
+      });
+    });
+  });
 });
